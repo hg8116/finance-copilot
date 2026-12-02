@@ -43,7 +43,7 @@ UPI_MERCHANTS = [
     ("BigBasket", Category.GROCERIES, "bigbasket@axl"),
     ("Blinkit", Category.GROCERIES, "blinkit@ybl"),
     ("Uber", Category.TRAVEL, "uber@paytm"),
-    ("Jio Prepaid", Category.BILLS, "jio@ybl"),
+    ("Jio", Category.BILLS, "jio@ybl"),
 ]
 
 EMPLOYERS = [
@@ -53,8 +53,8 @@ EMPLOYERS = [
 ]
 
 
-def indian_grouping(amount: Decimal) -> str:
-    """Format with Indian digit grouping: 102340.2 -> '1,02,340.20'."""
+def indian_grouping(amount: Decimal, decimals: bool = True) -> str:
+    """Format with Indian digit grouping: 102340.2 -> '1,02,340.20' ('1,02,340' without decimals)."""
     whole, frac = f"{amount:.2f}".split(".")
     if len(whole) > 3:
         head, tail = whole[:-3], whole[-3:]
@@ -65,7 +65,7 @@ def indian_grouping(amount: Decimal) -> str:
         if head:
             groups.insert(0, head)
         whole = ",".join(groups + [tail])
-    return f"{whole}.{frac}"
+    return f"{whole}.{frac}" if decimals else whole
 
 
 def random_amount(rng: random.Random, low: int, high: int) -> Decimal:
@@ -140,3 +140,65 @@ def neft_salary(rng: random.Random, today: date | None = None) -> TransactionRec
         balance=balance,
         raw_message=text,
     )
+
+
+OTP_MERCHANTS = ["Flipkart", "Amazon", "Myntra", "MakeMyTrip", "Netflix", "Swiggy"]
+
+
+def failed_upi(rng: random.Random, today: date | None = None) -> TransactionRecord:
+    """Template 6: Your UPI txn of Rs.1,200.00 to ZOMATO on 22-11-26 has FAILED. Amount, if debited, will be reversed within 48 hrs - Bank A"""
+    today = today or date.today()
+    name = rng.choice(UPI_MERCHANTS)[0].upper()  # exactly as written in the text
+    currency = rng.choice(CURRENCIES)
+    amount = random_amount(rng, 50, 3000)
+    txn_date = today - timedelta(days=rng.randint(0, 89))
+    reversal = rng.choice(["48 hrs", "3-5 working days"])
+    bank = rng.choice(BANKS)
+
+    text = (
+        f"Your UPI txn of {currency}{indian_grouping(amount)} to {name} "
+        f"on {txn_date:%d-%m-%y} has FAILED. "
+        f"Amount, if debited, will be reversed within {reversal} - {bank}"
+    )
+    # The text does not say which account or whether money left, so those stay empty.
+    return TransactionRecord(
+        message_type=MessageType.FAILED_TRANSACTION,
+        amount=amount,
+        transaction_date=txn_date,
+        channel=Channel.UPI,
+        merchant_name=name,
+        raw_message=text,
+    )
+
+
+def otp_message(rng: random.Random, today: date | None = None) -> TransactionRecord:
+    """Template 9: 482913 is your OTP for txn of Rs.3,999.00 at FLIPKART. Valid for 5 mins. Do not share with anyone - Bank C"""
+    merchant = rng.choice(OTP_MERCHANTS).upper()
+    currency = rng.choice(CURRENCIES)
+    amount = random_amount(rng, 100, 10_000)
+    otp = random_digits(rng, 6)
+    minutes = rng.choice([3, 5, 10])
+    bank = rng.choice(BANKS)
+
+    text = (
+        f"{otp} is your OTP for txn of {currency}{indian_grouping(amount)} at {merchant}. "
+        f"Valid for {minutes} mins. Do not share with anyone - {bank}"
+    )
+    # The amount and merchant are in the text, but an OTP is not a transaction,
+    # so only the message type is labeled.
+    return TransactionRecord(message_type=MessageType.OTP, raw_message=text)
+
+
+def promotion(rng: random.Random, today: date | None = None) -> TransactionRecord:
+    """Template 10: Get a Pre-approved Personal Loan of up to Rs.5,00,000 at 10.5% p.a.! Apply now: bit.ly/xxxx - Bank B"""
+    currency = rng.choice(CURRENCIES)
+    amount = Decimal(rng.randrange(50_000, 1_500_001, 50_000))
+    rate = f"{rng.uniform(9.5, 16):.1f}"
+    link = "bit.ly/" + "".join(rng.choices("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", k=6))
+    bank = rng.choice(BANKS)
+
+    text = (
+        f"Get a Pre-approved Personal Loan of up to {currency}{indian_grouping(amount, decimals=False)} "
+        f"at {rate}% p.a.! Apply now: {link} - {bank}"
+    )
+    return TransactionRecord(message_type=MessageType.PROMOTION, raw_message=text)
